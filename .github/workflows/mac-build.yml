@@ -7,6 +7,9 @@ on:
       - ".github/workflows/mac-build.yml"
       - "examples/HelloIPA/**"
       - "examples/HelloMac/**"
+concurrency:
+  group: mac-build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   example-ipa:
     name: Build example SwiftUI app into an IPA
