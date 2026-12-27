@@ -2,14 +2,31 @@ name: Mac Build
 on:
   workflow_dispatch:
   push:
-    paths: [".github/**", "examples/**"]
+    paths:
+      - ".github/actions/mac-ipa-build/**"
+      - ".github/workflows/mac-build.yml"
+      - "examples/HelloIPA/**"
+      - "examples/HelloMac/**"
 jobs:
-  mac:
+  example-ipa:
+    name: Build example SwiftUI app into an IPA
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build example on Mac
-        working-directory: examples/HelloMac
+      - name: Build HelloIPA with Boone Mac Build
+        id: build
+        uses: ./.github/actions/mac-ipa-build
+        with:
+          working-directory: examples/HelloIPA
+          output-name: HelloIPA.ipa
+      - name: Verify IPA contents
+        run: |
+          unzip -l examples/HelloIPA/HelloIPA.ipa | grep -E "Payload/HelloIPA.app/HelloIPA$"
+          echo "IPA verified: $(du -h examples/HelloIPA/HelloIPA.ipa | cut -f1)"
+  example-spm:
+    name: Build example Swift package on Mac
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: examples/HelloMac
         run: swift build && swift test
-      - name: Show Mac
-        run: sw_vers && xcodebuild -version
