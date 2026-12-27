@@ -1,0 +1,15 @@
+name: Mac Build
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/**", "examples/**"]
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build example on Mac
+        working-directory: examples/HelloMac
+        run: swift build && swift test
+      - name: Show Mac
+        run: sw_vers && xcodebuild -version
