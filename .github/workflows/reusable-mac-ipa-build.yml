@@ -1,0 +1,36 @@
+name: Reusable Mac IPA Build
+on:
+  workflow_call:
+    inputs:
+      project:
+        type: string
+        required: false
+        default: ""
+      scheme:
+        type: string
+        required: false
+        default: ""
+      configuration:
+        type: string
+        required: false
+        default: Release
+      output-name:
+        type: string
+        required: false
+        default: app.ipa
+      working-directory:
+        type: string
+        required: false
+        default: .
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Dyo-deev/Boone/.github/actions/mac-ipa-build@main
+        with:
+          project: ${{ inputs.project }}
+          scheme: ${{ inputs.scheme }}
+          configuration: ${{ inputs.configuration }}
+          output-name: ${{ inputs.output-name }}
+          working-directory: ${{ inputs.working-directory }}
