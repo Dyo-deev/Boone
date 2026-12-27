@@ -1,0 +1,42 @@
+name: Mac Build CI
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/boone_mac_build.py"
+      - "tests/test_mac_build.py"
+      - ".github/workflows/mac-build-ci.yml"
+      - ".github/actions/mac-ipa-build/**"
+  pull_request:
+    paths:
+      - "tools/boone_mac_build.py"
+      - "tests/test_mac_build.py"
+jobs:
+  cli-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests
+        run: python3 -m unittest tests.test_mac_build -v
+      - name: CLI smoke — detect, validate, generate
+        run: |
+          python3 tools/boone_mac_build.py detect --root examples/HelloIPA
+          python3 tools/boone_mac_build.py validate --root examples/HelloIPA
+          python3 tools/boone_mac_build.py generate --root examples/HelloIPA --write /tmp/generated.yml
+          cat /tmp/generated.yml
+          python3 tools/boone_mac_build.py doctor
+      - name: YAML syntax check
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 - <<'PY'
+          import glob, yaml
+          for f in glob.glob(".github/actions/*/action.yml") + glob.glob(".github/workflows/mac-build*.yml") + glob.glob(".github/workflows/reusable-mac-ipa-build.yml"):
+              yaml.safe_load(open(f)); print("OK", f)
+          PY
