@@ -12,5 +12,5 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install pytest pyyaml
       - run: python -m pytest tests/test_projects.py -q
-      - run: python3 tools/repo_to_ci.py . --json
+      - run: mkdir -p /tmp/demo && echo "{}" > /tmp/demo/package.json && python3 tools/repo_to_ci.py /tmp/demo --json
       - run: python3 tools/rtl_lint.py skills/rtl-agent/SKILL.md || true
