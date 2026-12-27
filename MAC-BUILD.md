@@ -1,6 +1,16 @@
-# 🍎 Boone Mac Build
+# 🍎 Boone Mac Build — phone-first iOS build agent
 
 **Build iOS apps on a real GitHub Mac — from an iPhone, a Windows PC, or Linux. No Mac required.**
+
+## The gap
+
+Coding agents and agent skills are everywhere, but almost all of them assume
+you own a Mac for iOS work. Phone-first and non-Mac developers are locked out
+of compiling their own apps. Boone Mac Build closes that gap: it is an
+**agent skill + GitHub Action + CLI** that teaches any coding agent
+(Claude Code, OpenCode, Codex) to build unsigned IPAs on GitHub macOS
+runners, watch CI, fix failures from the build log, and deliver the IPA —
+while signing stays with you.
 
 Boone Mac Build is a GitHub Action, a reusable workflow, and a CLI that together
 turn any Xcode project into an unsigned `.ipa` on GitHub's macOS runners.
@@ -66,6 +76,12 @@ jobs:
       scheme: MyApp
       output-name: MyApp.ipa
 ```
+
+## Use it from your coding agent
+
+Install the skill (see [skills/README.md](skills/README.md)) and ask your
+agent: *"Build my iOS app into an IPA."* It will detect, validate, generate
+the workflow, push, watch CI, and iterate on failures by itself.
 
 ## CLI
 
