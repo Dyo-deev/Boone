@@ -1,0 +1,16 @@
+name: Projects CI
+on:
+  push:
+    paths: ["tools/**", "tests/**", "skills/**", ".github/workflows/projects-ci.yml"]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install pytest pyyaml
+      - run: python -m pytest tests/test_projects.py -q
+      - run: python3 tools/repo_to_ci.py . --json
+      - run: python3 tools/rtl_lint.py skills/rtl-agent/SKILL.md || true
