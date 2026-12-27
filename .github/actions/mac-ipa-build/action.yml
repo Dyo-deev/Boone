@@ -1,0 +1,45 @@
+name: Mac IPA Build
+description: Build an unsigned iOS IPA on a GitHub macOS runner from an Xcode project. No Mac needed.
+inputs:
+  project:
+    description: Path to .xcodeproj or .xcworkspace
+    required: true
+  scheme:
+    description: Xcode scheme to build
+    required: true
+  configuration:
+    description: Build configuration
+    default: Release
+  output-name:
+    description: Name of the IPA file
+    default: app.ipa
+outputs:
+  ipa-path:
+    description: Path to the built IPA
+    value: ${{ steps.package.outputs.ipa-path }}
+runs:
+  using: composite
+  steps:
+    - name: Show Xcode
+      shell: bash
+      run: xcodebuild -version && sw_vers
+    - name: Build (unsigned)
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ "${{ inputs.project }}" == *.xcworkspace ]]; then FLAG="-workspace"; else FLAG="-project"; fi
+        xcodebuild $FLAG "${{ inputs.project }}" -scheme "${{ inputs.scheme }}" \
+          -configuration "${{ inputs.configuration }}" -sdk iphoneos \
+          -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+    - name: Package IPA
+      id: package
+      shell: bash
+      run: |
+        set -euo pipefail
+        APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name "*.app" -maxdepth 3 | head -1)
+        test -n "$APP"
+        mkdir -p Payload && cp -R "$APP" Payload/
+        zip -qry "${{ inputs.output-name }}" Payload
+        echo "ipa-path=${{ inputs.output-name }}" >> "$GITHUB_OUTPUT"
+        ls -lh "${{ inputs.output-name }}"
