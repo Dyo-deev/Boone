@@ -1,45 +1,191 @@
-name: Mac IPA Build
-description: Build an unsigned iOS IPA on a GitHub macOS runner from an Xcode project. No Mac needed.
+name: Boone Mac IPA Build
+description: >-
+  Build an unsigned iOS IPA on a GitHub macOS runner. Auto-detects the
+  Xcode project/workspace and scheme, caches DerivedData and SwiftPM,
+  packages Payload/*.app into an .ipa, writes a build summary and
+  uploads diagnostics on failure. No Mac required.
+author: Dyo-deev
+branding:
+  icon: package
+  color: purple
 inputs:
   project:
-    description: Path to .xcodeproj or .xcworkspace
-    required: true
+    description: Path to .xcodeproj/.xcworkspace (auto-detected when empty)
+    required: false
+    default: ""
   scheme:
-    description: Xcode scheme to build
-    required: true
+    description: Xcode scheme (auto-detected when empty)
+    required: false
+    default: ""
   configuration:
     description: Build configuration
+    required: false
     default: Release
   output-name:
-    description: Name of the IPA file
+    description: IPA file name
+    required: false
     default: app.ipa
+  working-directory:
+    description: Directory containing the project
+    required: false
+    default: .
+  cache:
+    description: Cache DerivedData and SwiftPM packages
+    required: false
+    default: "true"
+  upload-artifact:
+    description: Upload the IPA as a workflow artifact
+    required: false
+    default: "true"
+  extra-args:
+    description: Extra xcodebuild arguments
+    required: false
+    default: ""
 outputs:
   ipa-path:
     description: Path to the built IPA
     value: ${{ steps.package.outputs.ipa-path }}
+  project:
+    description: Project/workspace that was built
+    value: ${{ steps.detect.outputs.project }}
+  scheme:
+    description: Scheme that was built
+    value: ${{ steps.detect.outputs.scheme }}
 runs:
   using: composite
   steps:
-    - name: Show Xcode
-      shell: bash
-      run: xcodebuild -version && sw_vers
-    - name: Build (unsigned)
+    - name: Show Mac and Xcode
       shell: bash
       run: |
-        set -euo pipefail
-        if [[ "${{ inputs.project }}" == *.xcworkspace ]]; then FLAG="-workspace"; else FLAG="-project"; fi
-        xcodebuild $FLAG "${{ inputs.project }}" -scheme "${{ inputs.scheme }}" \
-          -configuration "${{ inputs.configuration }}" -sdk iphoneos \
-          -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+        sw_vers
+        xcodebuild -version
+        echo "Runner: $RUNNER_OS $RUNNER_ARCH"
+
+    - name: Detect project and scheme
+      id: detect
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        IN_PROJECT: ${{ inputs.project }}
+        IN_SCHEME: ${{ inputs.scheme }}
+      run: |
+        python3 - <<'PY'
+        import os, subprocess, sys
+        from pathlib import Path
+        project, scheme = os.environ.get("IN_PROJECT",""), os.environ.get("IN_SCHEME","")
+        if not project:
+            candidates = []
+            for kind, pat in (("workspace","*.xcworkspace"),("project","*.xcodeproj")):
+                for p in sorted(Path(".").rglob(pat)):
+                    if "DerivedData" not in p.parts and "Pods" not in p.parts:
+                        candidates.append(str(p))
+                if candidates:
+                    break
+            if not candidates:
+                print("::error::No .xcworkspace or .xcodeproj found. Pass inputs.project.")
+                sys.exit(1)
+            project = candidates[0]
+        if not scheme:
+            out = subprocess.run(["xcodebuild","-list","-json",
+                "-workspace" if project.endswith(".xcworkspace") else "-project", project],
+                capture_output=True, text=True)
+            import json
+            try:
+                data = json.loads(out.stdout)
+                schemes = (data.get("workspace") or data.get("project") or {}).get("schemes", [])
+            except Exception:
+                schemes = []
+            if not schemes:
+                print("::error::No scheme found. Share the scheme in Xcode or pass inputs.scheme.")
+                sys.exit(1)
+            scheme = schemes[0]
+        print(f"Project: {project}\nScheme: {scheme}")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+            fh.write(f"project={project}\nscheme={scheme}\n")
+        PY
+
+    - name: Cache DerivedData and SwiftPM
+      if: inputs.cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/Library/Developer/Xcode/DerivedData
+          ~/.swiftpm
+          ${{ inputs.working-directory }}/.build
+        key: boone-mac-${{ runner.os }}-${{ steps.detect.outputs.scheme }}-${{ hashFiles('**/Package.resolved', '**/project.pbxproj') }}
+        restore-keys: |
+          boone-mac-${{ runner.os }}-${{ steps.detect.outputs.scheme }}-
+
+    - name: Build (unsigned)
+      id: build
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PROJECT: ${{ steps.detect.outputs.project }}
+        SCHEME: ${{ steps.detect.outputs.scheme }}
+        CONFIG: ${{ inputs.configuration }}
+        EXTRA: ${{ inputs.extra-args }}
+      run: |
+        set -o pipefail
+        if [[ "$PROJECT" == *.xcworkspace ]]; then FLAG="-workspace"; else FLAG="-project"; fi
+        mkdir -p "$RUNNER_TEMP/boone-mac"
+        xcodebuild $FLAG "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIG" \
+          -sdk iphoneos -destination "generic/platform=iOS" \
+          -derivedDataPath "$RUNNER_TEMP/boone-mac/DerivedData" \
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+          CODE_SIGN_IDENTITY="" $EXTRA build \
+          2>&1 | tee "$RUNNER_TEMP/boone-mac/build.log"
+        tail -5 "$RUNNER_TEMP/boone-mac/build.log"
+
     - name: Package IPA
       id: package
       shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        OUTPUT: ${{ inputs.output-name }}
       run: |
         set -euo pipefail
-        APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name "*.app" -maxdepth 3 | head -1)
-        test -n "$APP"
-        mkdir -p Payload && cp -R "$APP" Payload/
-        zip -qry "${{ inputs.output-name }}" Payload
-        echo "ipa-path=${{ inputs.output-name }}" >> "$GITHUB_OUTPUT"
-        ls -lh "${{ inputs.output-name }}"
+        APP=$(find "$RUNNER_TEMP/boone-mac/DerivedData/Build/Products" -name "*.app" -maxdepth 3 | head -1)
+        if [ -z "$APP" ]; then
+          echo "::error::No .app produced. Check the scheme builds an iOS app target."
+          find "$RUNNER_TEMP/boone-mac/DerivedData" -maxdepth 4 | head -50
+          exit 1
+        fi
+        rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+        zip -qry "$OUTPUT" Payload
+        rm -rf Payload
+        ls -lh "$OUTPUT"
+        unzip -l "$OUTPUT" | head -20
+        echo "ipa-path=${{ inputs.working-directory }}/$OUTPUT" >> "$GITHUB_OUTPUT"
+
+    - name: Build summary
+      if: always()
+      shell: bash
+      run: |
+        {
+          echo "## 🍎 Boone Mac Build"
+          echo ""
+          echo "| | |"
+          echo "|---|---|"
+          echo "| Project | \`${{ steps.detect.outputs.project }}\` |"
+          echo "| Scheme | \`${{ steps.detect.outputs.scheme }}\` |"
+          echo "| Configuration | ${{ inputs.configuration }} |"
+          echo "| IPA | \`${{ inputs.output-name }}\` (unsigned — sign with your certificate) |"
+          echo "| Xcode | $(xcodebuild -version | head -1) |"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload IPA artifact
+      if: inputs.upload-artifact == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.output-name }}
+        path: ${{ steps.package.outputs.ipa-path }}
+        if-no-files-found: error
+
+    - name: Upload diagnostics on failure
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: boone-mac-build-log
+        path: ${{ runner.temp }}/boone-mac/build.log
+        if-no-files-found: ignore
