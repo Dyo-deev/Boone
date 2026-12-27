@@ -11,6 +11,9 @@ on:
     paths:
       - "tools/boone_mac_build.py"
       - "tests/test_mac_build.py"
+concurrency:
+  group: mac-build-ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   cli-tests:
     strategy:
